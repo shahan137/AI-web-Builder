@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Website Builder - Hugging Face Edition</title>
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-100 h-screen overflow-hidden">
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect } = React;
+
+        const App = () => {
+            const [hfToken, setHfToken] = useState(localStorage.getItem('hfToken') || '');
+            const [modelId, setModelId] = useState(localStorage.getItem('hfModelId') || 'mistralai/Mistral-7B-Instruct-v0.2');
+            const [prompt, setPrompt] = useState('');
+            const [code, setCode] = useState('<!-- Website preview will appear here -->');
+            const [viewMode, setViewMode] = useState('preview');
+            const [isLoading, setIsLoading] = useState(false);
+            const [history, setHistory] = useState([]);
+
+            useEffect(() => {
+                localStorage.setItem('hfToken', hfToken);
+                localStorage.setItem('hfModelId', modelId);
+            }, [hfToken, modelId]);
+
+            const generateWebsite = async () => {
+                if (!hfToken) return alert("Please enter Hugging Face Token");
+                
+                setIsLoading(true);
+                try {
+                    // Hugging Face Inference API call
+                    const response = await fetch(`https://api-inference.huggingface.co/models/${modelId}`, {
+                        method: "POST",
+                        headers: {
+                            "Authorization": `Bearer ${hfToken}`,
+                            "Content-Type": "application/json"
+                        },
+                        body: JSON.stringify({
+                            inputs: `<s>[INST] Create a single-file HTML website with Tailwind CSS. Output ONLY the code, no intro, no markdown: ${prompt} [/INST]`,
+                            parameters: { max_new_tokens: 2000, return_full_text: false }
+                        })
+                    });
+
+                    const data = await response.json();
+                    let generatedCode = "";
+
+                    // Hugging Face returns an array or an object depending on the model
+                    if (Array.isArray(data)) {
+                        generatedCode = data[0].generated_text;
+                    } else if (data.generated_text) {
+                        generatedCode = data.generated_text;
+                    } else {
+                        throw new Error(data.error || "Unknown API response");
+                    }
+
+                    // Clean up potential markdown wrappers
+                    generatedCode = generatedCode.replace(/```html|
+```/g, "").trim();
+
+                    setCode(generatedCode);
+                    setHistory([{ id: Date.now(), prompt, code: generatedCode }, ...history]);
+                } catch (error) {
+                    alert("Error: " + error.message);
+                } finally {
+                    setIsLoading(false);
+                }
+            };
+
+            const downloadFile = () => {
+                const blob = new Blob([code], { type: "text/html" });
+                const link = document.createElement("a");
+                link.href = URL.createObjectURL(blob);
+                link.download = "index.html";
+                link.click();
+            };
+
+            return (
+                <div className="flex h-screen w-full bg-gray-50">
+                    
+                    <div className="w-80 bg-slate-900 text-white p-5 flex flex-col gap-6 shadow-2xl">
+                        <h1 className="text-xl font-bold border-b border-slate-700 pb-3 italic">HF Site Builder</h1>
+                        
+                        <div className="space-y-4 text-sm">
+                            <div>
+                                <label className="block text-slate-400 mb-1">HF Access Token</label>
+                                <input type="password" value={hfToken} onChange={e => setHfToken(e.target.value)} className="w-full bg-slate-800 border border-slate-700 p-2 rounded text-white outline-none focus:border-yellow-500" placeholder="hf_..." />
+                            </div>
+                            <div>
+                                <label className="block text-slate-400 mb-1">Model ID</label>
+                                <input type="text" value={modelId} onChange={e => setModelId(e.target.value)} className="w-full bg-slate-800 border border-slate-700 p-2 rounded text-white outline-none focus:border-yellow-500" />
+                            </div>
+                            <div>
+                                <label className="block text-slate-400 mb-1">Your Request</label>
+                                <textarea value={prompt} onChange={e => setPrompt(e.target.value)} className="w-full bg-slate-800 border border-slate-700 p-2 rounded h-24 outline-none focus:border-yellow-500 resize-none" placeholder="Build a contact card..."></textarea>
+                            </div>
+                            <button onClick={generateWebsite} disabled={isLoading} className="w-full bg-yellow-500 hover:bg-yellow-400 text-slate-900 font-bold py-2 rounded transition-all">
+                                {isLoading ? "Generating..." : "Generate Site"}
+                            </button>
+                        </div>
+
+                        <div className="mt-auto border-t border-slate-700 pt-4">
+                            <h2 className="text-xs font-bold text-slate-500 mb-2 uppercase">History</h2>
+                            <div className="max-h-40 overflow-y-auto space-y-2">
+                                {history.map(item => (
+                                    <div key={item.id} onClick={() => setCode(item.code)} className="text-xs bg-slate-800 p-2 rounded cursor-pointer truncate hover:bg-slate-700">
+                                        {item.prompt}
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    </div>
+
+                    
+                    <div className="flex-1 flex flex-col">
+                        <div className="bg-white border-b p-3 flex justify-between items-center px-6">
+                            <div className="flex gap-2 bg-gray-200 p-1 rounded-md">
+                                <button onClick={() => setViewMode('preview')} className={`px-4 py-1 rounded ${viewMode === 'preview' ? 'bg-white shadow' : ''}`}>Preview</button>
+                                <button onClick={() => setViewMode('code')} className={`px-4 py-1 rounded ${viewMode === 'code' ? 'bg-white shadow' : ''}`}>Code</button>
+                            </div>
+                            <button onClick={downloadFile} className="bg-slate-900 text-white px-4 py-1 rounded hover:bg-slate-800">Download .html</button>
+                        </div>
+                        <div className="flex-1 overflow-hidden">
+                            {viewMode === 'preview' ? (
+                                <iframe srcDoc={code} className="w-full h-full border-none shadow-inner" />
+                            ) : (
+                                <textarea value={code} onChange={e => setCode(e.target.value)} className="w-full h-full font-mono text-sm p-4 bg-gray-50 outline-none" />
+                            )}
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App/>);
+    </script>
+</body>
+</html>
